@@ -75,7 +75,7 @@ input[type=search] { width: 100%; font-size: 16px; }
 /* 下のタブ */
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
   background: rgba(20, 22, 28, .97); border-top: 1px solid var(--line);
 }
@@ -189,3 +189,8 @@ details summary { cursor: pointer; padding: 6px 0; }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--dim); border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .reload-btn { margin-top: 8px; font: inherit; color: #111; background: var(--accent); border: 0; border-radius: 8px; padding: 6px 12px; }
+.item .stk { font-size: 12px; margin-top: 3px; color: var(--dim); }
+.stk b { color: var(--text); }
+.stk .low { color: var(--accent); font-weight: 700; }
+.item .price .sold { font-weight: 700; font-size: 16px; color: var(--accent); }
+.item .price .sub2 { color: var(--dim); font-size: 12px; }

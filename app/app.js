@@ -30,6 +30,8 @@ const S = {
   changes: [],
   meta: {},
   history: null,
+  stock: null, // 販売サイトの在庫（状態A）
+  stockLog: null,
   fetchedAt: 0,
 };
 
@@ -41,7 +43,12 @@ async function getJson(path) {
 }
 
 async function loadData() {
-  const [cards, changes, meta] = await Promise.all([getJson('data/cards.json'), getJson('data/changes.json'), getJson('data/meta.json')]);
+  const [cards, changes, meta, stock] = await Promise.all([
+    getJson('data/cards.json'), getJson('data/changes.json'), getJson('data/meta.json'),
+    getJson('data/stock.json').catch(() => null), // 在庫はなくても動く
+  ]);
+  S.stock = stock;
+  S.stockLog = null;
   S.meta = meta;
   S.fetchedAt = cards.fetchedAt;
   S.siteUpdatedAt = cards.siteUpdatedAt;
@@ -65,6 +72,7 @@ async function loadData() {
   renderUpdates();
   renderSearch(true);
   fillRarity();
+  renderStock(true);
 }
 
 function renderStatus() {
@@ -96,10 +104,17 @@ document.addEventListener('visibilitychange', poll);
 function cardSub(c) {
   return [c.m, c.r, c.x].filter(Boolean).map(esc).join(' / ');
 }
+// 在庫の記録：[在庫, 販売価格, 1枚以下になった時刻, 24時間・3日・7日で減った枚数]
+const stockOf = (c) => S.stock?.items[c.i];
+const stockText = (q) => (q === 0 ? '<span class="low">在庫なし</span>' : `在庫 <span class="${q <= 1 ? 'low' : ''}">${q.toLocaleString()}枚</span>`);
+function stockLine(c) {
+  const s = stockOf(c);
+  return s ? `<div class="stk">${stockText(s[0])}　販売 ${yen(s[1])}</div>` : '';
+}
 function itemHtml(c, right, extraTag = '') {
   return `<button class="item" data-id="${c.id}">
     <img loading="lazy" src="${imageUrl(c.i)}" alt="">
-    <div><div class="name">${extraTag}${c.h ? '<span class="tag hot">注目</span>' : ''}${esc(c.n)}</div><div class="sub">${cardSub(c)}</div></div>
+    <div><div class="name">${extraTag}${c.h ? '<span class="tag hot">注目</span>' : ''}${esc(c.n)}</div><div class="sub">${cardSub(c)}</div>${stockLine(c)}</div>
     <div class="price">${right}</div>
   </button>`;
 }
@@ -224,6 +239,63 @@ $('#q-rarity').addEventListener('change', () => renderSearch(true));
 $('#q-sort').addEventListener('change', () => renderSearch(true));
 $('#q-more').addEventListener('click', () => ((Q.limit += 200), renderSearch()));
 
+/* ---------------- 在庫 ---------------- */
+const K = { mode: 'low', low: 'all', days: '3', limit: 100, min: { low: '0', sold: '500' }, sort: { low: 'price', sold: 'count' } };
+const K_SORTS = {
+  low: [['price', '買取価格が高い順'], ['recent', '最近1枚以下になった順'], ['sold', '7日で売れた枚数順']],
+  sold: [['count', '売れた枚数が多い順'], ['rate', '在庫が減った割合が大きい順'], ['price', '買取価格が高い順']],
+};
+function stockControls() {
+  $('#st-low').hidden = K.mode !== 'low';
+  $('#st-days').hidden = K.mode !== 'sold';
+  $('#st-min').value = K.min[K.mode];
+  $('#st-sort').innerHTML = K_SORTS[K.mode].map(([v, l]) => `<option value="${v}" ${v === K.sort[K.mode] ? 'selected' : ''}>${l}</option>`).join('');
+}
+function renderStock(reset) {
+  if (reset) K.limit = 100;
+  if (!S.stock) {
+    $('#st-summary').textContent = '在庫の記録がまだありません';
+    $('#st-list').innerHTML = '';
+    $('#st-more').hidden = true;
+    return;
+  }
+  const min = +K.min[K.mode], sort = K.sort[K.mode];
+  const di = { 1: 3, 3: 4, 7: 5 }[K.days];
+  const { fetchedAt, startedAt } = S.stock;
+  let rows = S.cards.map((c) => ({ c, s: stockOf(c) })).filter(({ c, s }) => s && c.a >= min);
+  let right;
+  if (K.mode === 'low') {
+    rows = rows.filter(({ s }) => s[0] <= 1 && (K.low === 'all' || s[0] === +K.low));
+    right = ({ c, s }) => `<div class="now">${yen(c.a)}</div>${s[2] ? `<div class="sub2">${ago(s[2])}に1枚以下</div>` : ''}${s[5] ? `<div class="sub2">7日で${s[5]}枚売れた</div>` : ''}`;
+  } else {
+    rows = rows.filter(({ s }) => s[di] > 0);
+    right = ({ c, s }) => `<div class="sold">${s[di]}枚 売れた</div><div class="sub2">買取 ${yen(c.a)}</div>`;
+  }
+  const rate = (s) => s[di] / (s[di] + s[0]);
+  const byPrice = (a, b) => b.c.a - a.c.a;
+  rows.sort({
+    price: byPrice,
+    recent: (a, b) => b.s[2] - a.s[2] || byPrice(a, b),
+    sold: (a, b) => b.s[5] - a.s[5] || byPrice(a, b),
+    count: (a, b) => b.s[di] - a.s[di] || byPrice(a, b),
+    rate: (a, b) => rate(b.s) - rate(a.s) || b.s[di] - a.s[di] || byPrice(a, b),
+  }[sort]);
+  const old = Date.now() / 1000 - fetchedAt > 26 * 3600;
+  let sum = `${rows.length.toLocaleString()}件 ・ <span class="${old ? 'up' : ''}">在庫チェック ${fmtTime(fetchedAt)}</span>`;
+  // 記録が期間に足りないうちは、いつからの数かを出す
+  if (K.mode === 'sold' && fetchedAt - startedAt < K.days * 86400) sum += ` ・ ${fmtTime(startedAt)}からの記録`;
+  $('#st-summary').innerHTML = sum;
+  $('#st-list').innerHTML = rows.slice(0, K.limit).map((r) => itemHtml(r.c, right(r))).join('') || '<div class="summary">この条件のカードはありません</div>';
+  $('#st-more').hidden = rows.length <= K.limit;
+}
+chipGroup('st-mode', (v) => ((K.mode = v), stockControls(), renderStock(true)));
+chipGroup('st-low', (v) => ((K.low = v), renderStock(true)));
+chipGroup('st-days', (v) => ((K.days = v), renderStock(true)));
+$('#st-min').addEventListener('change', (ev) => ((K.min[K.mode] = ev.target.value), renderStock(true)));
+$('#st-sort').addEventListener('change', (ev) => ((K.sort[K.mode] = ev.target.value), renderStock(true)));
+$('#st-more').addEventListener('click', () => ((K.limit += 200), renderStock()));
+stockControls();
+
 /* ---------------- カードの詳細 ---------------- */
 document.addEventListener('click', (ev) => {
   const it = ev.target.closest('.item[data-id]');
@@ -238,6 +310,7 @@ async function openDetail(id) {
   const live = S.cards.includes(c);
   const others = (S.byModel.get(c.m) || []).filter((x) => x.id !== c.id);
   const evs = S.changes.filter((e) => e.id === id).sort((a, b) => b.t - a.t);
+  const st = live && stockOf(c);
   $('#modal-body').innerHTML = `
     <div class="detail-top">
       <img src="${imageUrl(c.i)}" alt="">
@@ -253,6 +326,10 @@ async function openDetail(id) {
     </div>
     <svg class="chart" id="chart"></svg>
     <h3>価格の記録</h3><div class="hist" id="hist"><span class="spinner"></span></div>
+    ${st ? `<h3>販売サイトの在庫（状態A）</h3>
+    <div class="stk">${stockText(st[0])}　販売 ${yen(st[1])}　売れた枚数 24時間 <b>${st[3]}</b>・3日 <b>${st[4]}</b>・7日 <b>${st[5]}</b></div>
+    <div class="hist" id="st-hist"></div>
+    <p class="note"><a href="https://www.cardrush-op.jp/product/${c.i}" target="_blank" rel="noopener">販売ページを見る ↗</a></p>` : ''}
     ${others.length ? `<h3>同じ型番のほかの種類（${others.length}）</h3><div class="list" style="padding:0">${others.map((o) => itemHtml(o, `<div class="now">${yen(o.a)}</div>`)).join('')}</div>` : ''}
     <p class="note"><a href="https://cardrush.media/onepiece/buying_prices?name=${encodeURIComponent(c.n)}&model_number=${encodeURIComponent(c.m)}" target="_blank" rel="noopener">カードラッシュで見る ↗</a></p>`;
   $('#modal').hidden = false;
@@ -260,6 +337,14 @@ async function openDetail(id) {
 
   if (!S.history) {
     try { S.history = await getJson('data/history.json'); } catch { S.history = {}; }
+  }
+  if (st) {
+    const box = $('#st-hist'); // 読んでいる間に別のカードを開いても、そちらには書かない
+    if (!S.stockLog) S.stockLog = await getJson('data/stock-log.json').catch(() => ({}));
+    box.innerHTML = [...(S.stockLog[c.i] || [])].reverse().slice(0, 30).map(([t, q], k, arr) => {
+      const d = arr[k + 1] ? q - arr[k + 1][1] : 0;
+      return `<div><span>${fmtTime(t)}</span><span>${q}枚 ${d ? `<span class="${d > 0 ? 'down' : 'up'}">${d > 0 ? '+' : ''}${d}</span>` : ''}</span></div>`;
+    }).join('');
   }
   const h = S.history[id] || [];
   const pts = [...h];

@@ -68,6 +68,40 @@
     <button id="q-more" class="more" hidden>もっと見る</button>
   </section>
 
+  <!-- 在庫 -->
+  <section id="tab-stock" class="tab">
+    <div class="filters">
+      <div class="chips" id="st-mode">
+        <button data-v="low" class="on">残り1枚以下</button>
+        <button data-v="sold">よく売れてる</button>
+      </div>
+      <div class="chips" id="st-low">
+        <button data-v="all" class="on">すべて</button>
+        <button data-v="1">残り1枚</button>
+        <button data-v="0">在庫なし</button>
+      </div>
+      <div class="chips" id="st-days" hidden>
+        <button data-v="1">24時間</button>
+        <button data-v="3" class="on">3日</button>
+        <button data-v="7">7日</button>
+      </div>
+      <div class="row">
+        <select id="st-min" aria-label="買取価格でしぼる">
+          <option value="0">買取価格：すべて</option>
+          <option value="100">買取100円以上</option>
+          <option value="500">買取500円以上</option>
+          <option value="1000">買取1,000円以上</option>
+          <option value="5000">買取5,000円以上</option>
+          <option value="10000">買取10,000円以上</option>
+        </select>
+        <select id="st-sort" aria-label="並べ方"></select>
+      </div>
+    </div>
+    <div id="st-summary" class="summary"></div>
+    <div id="st-list" class="list"></div>
+    <button id="st-more" class="more" hidden>もっと見る</button>
+  </section>
+
   <!-- スキャン -->
   <section id="tab-scan" class="tab">
     <div id="scan-start" class="scan-start">
@@ -117,6 +151,7 @@
 <nav class="tabs">
   <button data-tab="updates" class="on">📈<span>更新<b id="badge" hidden></b></span></button>
   <button data-tab="search">🔍<span>さがす</span></button>
+  <button data-tab="stock">📦<span>在庫</span></button>
   <button data-tab="scan">📷<span>スキャン</span></button>
 </nav>
 
